@@ -13,6 +13,9 @@ import {
   SUBMISSION_GUIDES,
   getRpoForState,
   US_STATES,
+  EXTRA_MAILING_LOCATIONS,
+  GI_BILL_HOTLINE,
+  GI_BILL_HOTLINE_INTL,
   type SubmissionGuide,
   type RPO,
 } from '@/lib/forms/submissionInstructions';
@@ -86,12 +89,16 @@ export default function CompletePage({ params }: { params: Promise<{ formId: str
         const answers = form!.computeAnswers ? form!.computeAnswers(rawAnswers) : rawAnswers;
 
         // Pre-populate state for RPO lookup from form answers
-        const stateFromAnswers =
-          (answers.state as string) ||
-          (answers.currentState as string) ||
-          (answers.mailingState as string) ||
-          '';
-        if (stateFromAnswers) setUserState(stateFromAnswers.toUpperCase());
+        const stateFromAnswers = String(
+          answers.state || answers.currentState || answers.mailingState || answers.stateField || ''
+        ).trim().toUpperCase();
+        // Some forms collect the state as free text, so only a code the selector
+        // actually offers may be pre-set. Forms that route by the SCHOOL's location
+        // are never pre-set to the veteran's home state.
+        const isSelectable =
+          US_STATES.some(st => st.abbr === stateFromAnswers) ||
+          EXTRA_MAILING_LOCATIONS.some(loc => loc.value === stateFromAnswers);
+        if (isSelectable && (guide?.stateBasis ?? 'home') === 'home') setUserState(stateFromAnswers);
 
         let bytes: Uint8Array;
         if (form!.bundleForms && form!.bundleForms.length > 0) {
@@ -185,7 +192,7 @@ export default function CompletePage({ params }: { params: Promise<{ formId: str
     }
 
     generate();
-  }, [form, formId]);
+  }, [form, formId, guide?.stateBasis]);
 
   // Effect 2: Record submission once PDF is ready AND user session is resolved.
   // Kept separate so auth loading never interferes with PDF generation.
@@ -449,6 +456,13 @@ export default function CompletePage({ params }: { params: Promise<{ formId: str
               <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6 space-y-4">
                 <h2 className="text-lg font-semibold text-slate-900">How would you like to submit?</h2>
 
+                {guide?.caution && (
+                  <div role="note" className="rounded-lg bg-amber-50 border border-amber-200 p-4">
+                    <p className="font-semibold text-amber-900 text-sm mb-1">Check with VA before you mail this form</p>
+                    <p className="text-sm text-amber-800">{guide.caution}</p>
+                  </div>
+                )}
+
                 <div className="grid sm:grid-cols-2 gap-4">
                   {/* Option 1 — Self */}
                   <button
@@ -522,7 +536,7 @@ export default function CompletePage({ params }: { params: Promise<{ formId: str
                     )}
 
                     {/* ── FORMS REQUIRING EXTRA SIGNATURES BEFORE MAILING (e.g. 22-1990t) ── */}
-                    {guide?.officeType === 'rpo' && guide?.schoolNote && (
+                    {(guide?.officeType === 'rpo' || guide?.officeType === 'fixed-address') && guide?.schoolNote && (
                       <div className="space-y-3">
                         <StepCard number={1} title="Print your form"
                           body={`Download the PDF above and print all pages on standard 8.5″ × 11″ white paper. Do not staple.`} />
@@ -536,10 +550,13 @@ export default function CompletePage({ params }: { params: Promise<{ formId: str
                         <MailingSteps
                           stepOffset={5}
                           formNumber={form!.formNumber}
-                          officeType="rpo"
+                          officeType={guide.officeType}
+                          fixedAddress={guide.fixedAddress}
                           userState={userState}
                           setUserState={setUserState}
                           rpo={rpo}
+                          stateBasis={guide.stateBasis}
+                          unlistedLocations={guide.unlistedLocations}
                           timeline={guide.timeline}
                           moreInfo={guide.moreInfo}
                         />
@@ -547,7 +564,7 @@ export default function CompletePage({ params }: { params: Promise<{ formId: str
                     )}
 
                     {/* ── STANDARD RPO MAIL FORMS ────────────────────────────── */}
-                    {(guide?.officeType === 'rpo' && !guide?.schoolNote) && (
+                    {((guide?.officeType === 'rpo' || guide?.officeType === 'fixed-address') && !guide?.schoolNote) && (
                       <div className="space-y-3">
                         <StepCard number={1} title="Print your form"
                           body={`Download the PDF above and print all pages on standard 8.5″ × 11″ white paper. Do not staple — use a binder clip or paper clip.`} />
@@ -564,10 +581,13 @@ export default function CompletePage({ params }: { params: Promise<{ formId: str
                         <MailingSteps
                           stepOffset={4}
                           formNumber={form!.formNumber}
-                          officeType="rpo"
+                          officeType={guide.officeType}
+                          fixedAddress={guide.fixedAddress}
                           userState={userState}
                           setUserState={setUserState}
                           rpo={rpo}
+                          stateBasis={guide.stateBasis}
+                          unlistedLocations={guide.unlistedLocations}
                           timeline={guide.timeline}
                           moreInfo={undefined}
                         />
@@ -591,6 +611,8 @@ export default function CompletePage({ params }: { params: Promise<{ formId: str
                           userState={userState}
                           setUserState={setUserState}
                           rpo={rpo}
+                          stateBasis={guide.stateBasis}
+                          unlistedLocations={guide.unlistedLocations}
                           timeline={guide.timeline}
                           moreInfo={undefined}
                         />
@@ -643,7 +665,7 @@ export default function CompletePage({ params }: { params: Promise<{ formId: str
                           <p className="text-sm text-blue-800">
                             Check the mailing instructions printed on your form — the correct address
                             is listed on the form itself or its instruction pages. If you are not sure,
-                            call VA at 1-800-827-1000 and ask where to send VA Form {form!.formNumber}.
+                            call VA at 1-800-827-1000 and ask where to send VA Form {form!.formNumber.replace(/^VA\s+/i, '')}.
                           </p>
                           <p className="text-sm text-blue-800 mt-2">
                             When you mail it, send it Certified Mail with Return Receipt Requested at
@@ -681,8 +703,8 @@ export default function CompletePage({ params }: { params: Promise<{ formId: str
                       <p className="font-semibold text-slate-900 mb-2">Authorization to File on My Behalf</p>
                       <p>
                         I, the undersigned, hereby authorize <strong>Military Benefits Assistant LLC</strong> to
-                        print and mail my completed <strong>VA {form.formNumber}</strong> — along with any
-                        supporting documents I have uploaded — to the appropriate VA office on my behalf.
+                        print and mail my completed <strong>{form.formNumber}</strong>, along with any
+                        supporting documents I have uploaded, to the appropriate VA office on my behalf.
                       </p>
                       <p className="mt-2">
                         I certify that all information in this form is true and correct to the best of my
@@ -802,6 +824,9 @@ function MailingSteps({
   userState,
   setUserState,
   rpo,
+  fixedAddress,
+  stateBasis,
+  unlistedLocations,
   timeline,
   moreInfo,
 }: {
@@ -811,10 +836,24 @@ function MailingSteps({
   userState: string;
   setUserState: (s: string) => void;
   rpo: RPO | null;
+  fixedAddress?: { name: string; address: string; note?: string };
+  stateBasis?: 'school' | 'new-school' | 'home';
+  unlistedLocations?: string[];
   timeline?: string;
   moreInfo?: string;
 }) {
   const isRegionalOffice = officeType === 'regional-office';
+  const isFixedType = officeType === 'fixed-address';
+  const isFixed = isFixedType && !!fixedAddress;
+  // "VA 22-1990" becomes "22-1990", so copy can say "VA Form 22-1990" without doubling.
+  const bareNumber = formNumber.replace(/^VA\s+/i, '');
+  // A package such as "28-1900 + 28-1902w" mails only its first form.
+  const envelopeNumber = bareNumber.split(/\s*\+\s*/)[0];
+  // A location this form's printed table leaves out is treated as not listed.
+  const office = unlistedLocations?.includes(userState) ? null : rpo;
+  // No address can be shown: the chosen location is not on the form's list
+  // (APO/FPO AE, "other"), or a fixed-address guide is missing its address.
+  const noOfficeListed = !isRegionalOffice && !isFixed && (isFixedType || (!!userState && !office));
 
   // Determine mailing address text
   let addressBlock = '';
@@ -822,12 +861,12 @@ function MailingSteps({
   if (isRegionalOffice) {
     officeName = 'Your Nearest VA Regional Office';
     addressBlock = 'Call 1-800-827-1000 to get the mailing address for your nearest VA Regional Office, or visit in person — no appointment needed.';
-  } else if (userState === '__FOREIGN__') {
-    officeName = 'Central Regional Processing Office';
-    addressBlock = '9700 Page Ave.\nSt. Louis, MO 63132';
-  } else if (rpo) {
-    officeName = rpo.name;
-    addressBlock = rpo.address;
+  } else if (isFixed && fixedAddress) {
+    officeName = fixedAddress.name;
+    addressBlock = fixedAddress.address;
+  } else if (office) {
+    officeName = office.name;
+    addressBlock = office.address;
   }
 
   const s = stepOffset;
@@ -846,43 +885,71 @@ function MailingSteps({
           <p className="font-semibold text-slate-800 mb-1">Address your envelope</p>
           <p className="text-sm text-slate-600 mb-3">
             Use a <strong>9″ × 12″ manila or kraft envelope</strong> — large enough so your documents lie flat without folding.
-            Write <strong>&quot;VA FORM {formNumber} ENCLOSED&quot;</strong> in the lower-left corner of the envelope front.
+            Write <strong>&quot;VA FORM {envelopeNumber} ENCLOSED&quot;</strong> in the lower-left corner of the envelope front.
             Put your own return address in the upper-left corner.
           </p>
 
           {/* Address sub-section */}
-          {!isRegionalOffice && (
+          {!isRegionalOffice && !isFixedType && (
             <>
               <label htmlFor="mailing-state" className="block text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">
-                Select your state to get the correct mailing address
+                {stateBasis === 'new-school'
+                  ? 'State of the school you will attend'
+                  : stateBasis === 'school'
+                    ? 'State where your school is located'
+                    : 'State where you live'}
               </label>
+              <p className="text-sm text-slate-600 mb-2">
+                {stateBasis === 'new-school'
+                  ? 'Select the state where the school or training program you will attend is physically located. If you are changing schools, use the new school. No school picked yet? Select the state where you live.'
+                  : stateBasis === 'school'
+                    ? 'Select the state where your school or training program is physically located. No school picked yet? Select the state where you live.'
+                    : 'Select the state or territory where you live now. If you live outside the U.S., use the choices at the end of the list.'}
+              </p>
               <select
                 id="mailing-state"
                 value={userState}
                 onChange={e => setUserState(e.target.value)}
                 className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm mb-3 focus:outline-none focus:ring-2 focus:ring-blue-500"
               >
-                <option value="">— Select your state —</option>
+                <option value="">Select a state or location</option>
                 {US_STATES.map(st => (
                   <option key={st.abbr} value={st.abbr}>{st.name}</option>
                 ))}
-                <option value="__FOREIGN__">Foreign school or U.S. territory (outside the 50 states)</option>
+                {EXTRA_MAILING_LOCATIONS.map(loc => (
+                  <option key={loc.value} value={loc.value}>{loc.label}</option>
+                ))}
               </select>
             </>
           )}
 
-          {(userState || isRegionalOffice) && (
+          {noOfficeListed && (
+            <div className="rounded-lg bg-amber-50 border border-amber-200 p-4">
+              <p className="text-sm text-amber-900">
+                {isFixedType
+                  ? `We could not determine the mailing address for VA Form ${bareNumber}.`
+                  : `The office list printed on VA Form ${bareNumber} does not include this location.`}{' '}
+                Call the VA education line at <strong>{GI_BILL_HOTLINE}</strong> and ask where to mail VA Form {bareNumber}.
+                Write the address they give you on the envelope, then continue with the next step.
+                Calling from outside the U.S.? Use <strong>{GI_BILL_HOTLINE_INTL}</strong> (not toll-free; weekdays, 7 a.m. to 6 p.m. Central).
+              </p>
+            </div>
+          )}
+
+          {((userState && !noOfficeListed) || isRegionalOffice || isFixed) && (
             <div className="rounded-lg bg-blue-50 border border-blue-200 p-4">
               <p className="text-xs font-semibold text-blue-700 uppercase tracking-wide mb-1">Write this address on the envelope</p>
               <p className="font-semibold text-blue-900 text-sm">{officeName}</p>
               {addressBlock && (
                 <p className="text-sm text-blue-800 mt-1 whitespace-pre-line font-mono leading-relaxed">{addressBlock}</p>
               )}
-              {!isRegionalOffice && rpo && (
-                <p className="text-xs text-blue-600 mt-2">Serves: {rpo.states.join(', ')}{rpo.foreignSchools ? ', and all foreign schools' : ''}</p>
+              {!isRegionalOffice && !isFixed && office && (
+                <p className="text-xs text-blue-600 mt-2">
+                  {office.region}. Serves: {[...office.states, ...office.otherAreas.filter(a => !(a === 'Philippines' && unlistedLocations?.includes('__PH__')))].join(', ')}
+                </p>
               )}
-              {!isRegionalOffice && userState === '__FOREIGN__' && (
-                <p className="text-xs text-blue-600 mt-2">Handles all foreign school applications</p>
+              {isFixed && fixedAddress?.note && (
+                <p className="text-xs text-blue-600 mt-2">{fixedAddress.note}</p>
               )}
             </div>
           )}

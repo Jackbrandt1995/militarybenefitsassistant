@@ -112,7 +112,7 @@ export default async function Home() {
               <h3 className="text-xl font-semibold mb-2">Download or let us mail it</h3>
               <p className="text-gray-600 text-sm leading-relaxed">
                 Download your filled PDF to print and submit yourself, or let us do the legwork for you —
-                we will print, sign as your agent, and mail it to the correct VA Regional Processing Office.
+                we will print, sign as your agent, and mail it to the correct VA office.
               </p>
             </div>
           </div>
@@ -141,7 +141,7 @@ export default async function Home() {
               <h3 className="text-lg font-semibold text-gray-900 mb-2">We Will Do the Legwork For You</h3>
               <p className="text-gray-600 text-sm leading-relaxed">
                 We print your completed form, sign it as your authorized agent, and mail
-                it directly to the correct VA Regional Processing Office.
+                it directly to the correct VA office.
               </p>
             </div>
             <div className="bg-white rounded-xl border border-gray-100 shadow-sm p-6">
